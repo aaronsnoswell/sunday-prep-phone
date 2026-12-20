@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Sunday Prep: get songs</title>
+<style>
+  :root { --bg: #f6f5f2; --card: #fff; --ink: #1d1d1f; --muted: #6e6e73; --line: #e3e1dc;
+          --accent: #2f5bea; --ok: #1f8a4c; --ok-bg: #e7f5ec; --bad: #b3261e; --bad-bg: #fde8e6; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #161618; --card: #212124; --ink: #f2f2f4; --muted: #9a9aa2; --line: #34343a;
+            --accent: #6d8cff; --ok: #5fd08f; --ok-bg: #173323; --bad: #ff8a80; --bad-bg: #3d1a18; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.45 system-ui, sans-serif; background: var(--bg); color: var(--ink); }
+  main { max-width: 520px; margin: 0 auto; padding: 18px 16px 60px; }
+  h1 { font-size: 21px; margin: 0 0 4px; }
+  .muted { color: var(--muted); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px; margin-top: 14px; }
+  #qr { background: #fff; border-radius: 12px; padding: 14px; display: flex; justify-content: center; }
+  #qr img, #qr svg { width: 100%; max-width: 380px; height: auto; image-rendering: pixelated; }
+  .big { font-size: 18px; font-weight: 600; margin: 0 0 8px; }
+  button { font: inherit; cursor: pointer; border-radius: 10px; padding: 11px 16px; border: 1px solid var(--line); background: var(--card); color: var(--ink); }
+  button.primary { background: var(--accent); color: #fff; border-color: var(--accent); font-weight: 600; width: 100%; }
+  button:disabled { opacity: .5; }
+  ul { list-style: none; padding: 0; margin: 0; }
+  li { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+  li:last-child { border-bottom: 0; }
+  li .name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  li .st { font-size: 13px; color: var(--muted); white-space: nowrap; }
+  li a { color: var(--accent); font-weight: 600; text-decoration: none; white-space: nowrap; }
+  .bar { height: 4px; background: var(--line); border-radius: 2px; margin-top: 4px; overflow: hidden; }
+  .bar i { display: block; height: 100%; background: var(--accent); width: 0; }
+  .err { background: var(--bad-bg); color: var(--bad); border-radius: 10px; padding: 10px 12px; }
+  .ok { background: var(--ok-bg); color: var(--ok); border-radius: 10px; padding: 10px 12px; }
+  details { margin-top: 12px; font-size: 13px; color: var(--muted); }
+  code { word-break: break-all; font-size: 12px; }
+  .spin { display: inline-block; width: 12px; height: 12px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: s .8s linear infinite; vertical-align: -1px; margin-right: 6px; }
+  @keyframes s { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+<main>
+  <h1>🎵 Sunday Prep</h1>
+  <div class="muted">Getting this week's songs from your computer.</div>
+
+  <div class="card" id="intro" hidden>
+    <p class="big">Open this from Sunday Prep</p>
+    <p class="muted">On your computer, click <b>Pair with camera</b> in Sunday Prep and scan the code it shows
+      with this phone's camera.</p>
+  </div>
+
+  <div class="card" id="show" hidden>
+    <p class="big">Hold this up to your computer's camera</p>
+    <div id="qr"></div>
+    <p class="muted" id="showhint">Keep the phone fairly close and steady. Turn the screen brightness up if it doesn't pick it up.</p>
+    <details><summary>Can't use the camera?</summary>
+      Copy this code into the box under the camera picture in Sunday Prep:<br><code id="code"></code></details>
+  </div>
+
+  <div class="card" id="status" hidden></div>
+
+  <div class="card" id="files" hidden>
+    <p class="big" id="filestitle">Songs</p>
+    <ul id="list"></ul>
+    <p style="margin:14px 0 0"><button class="primary" id="saveall" disabled>Save all</button></p>
+    <p class="muted" style="font-size:14px;margin:10px 0 0">They're saved to your Downloads.
+      In Musicolet they'll show up as the album <b id="album"></b>.</p>
+  </div>
+</main>
+
+<script src="sdpmini.js"></script>
+<script src="qrcode.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const esc = t => String(t).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+let files = [], current = null, connected = false;
+
+function status(html, cls = "") {
+  const el = $("status");
+  el.hidden = !html;
+  el.innerHTML = html ? `<div class="${cls}">${html}</div>` : "";
+}
+
+function drawQR(text) {
+  const q = qrcode(0, "M");
+  q.addData(text);
+  q.make();
+  $("qr").innerHTML = q.createSvgTag({cellSize: 8, margin: 2, scalable: true});
+}
+
+function renderList() {
+  $("list").innerHTML = files.map((f, i) => `<li>
+      <div class="name">${esc(f.name.replace(/\.mp3$/i, ""))}
+        ${f.url ? "" : `<div class="bar"><i style="width:${Math.round(100 * (f.got || 0) / (f.size || 1))}%"></i></div>`}</div>
+      ${f.url ? `<a href="${f.url}" download="${esc(f.name)}" data-i="${i}">${f.saved ? "✓ Saved" : "Save"}</a>`
+              : `<span class="st">${f.got ? Math.round(100 * f.got / f.size) + "%" : "waiting"}</span>`}</li>`).join("");
+  const ready = files.filter(f => f.url).length;
+  $("saveall").disabled = !files.length || ready < files.length;
+  $("saveall").textContent = ready < files.length ? `Receiving… ${ready} of ${files.length}` : `Save all ${files.length}`;
+}
+
+function onMessage(dc, e) {
+  if (typeof e.data === "string") {
+    const m = JSON.parse(e.data);
+    if (m.t === "list") {
+      files = m.files.map(f => ({...f, got: 0, chunks: [], url: null}));
+      $("album").textContent = m.album || "";
+      $("filestitle").textContent = m.album || "Songs";
+      $("files").hidden = false;
+      status("");
+    } else if (m.t === "file") {
+      current = files[m.i];
+      current.size = m.size;
+    } else if (m.t === "end") {
+      const f = files[m.i];
+      f.url = URL.createObjectURL(new Blob(f.chunks, {type: "audio/mpeg"}));
+      f.chunks = null;
+      dc.send(JSON.stringify({t: "got", i: m.i}));
+      current = null;
+    } else if (m.t === "done") {
+      status("✓ All songs received. Tap <b>Save all</b>.", "ok");
+    }
+    renderList();
+  } else if (current) {
+    current.chunks.push(e.data);
+    current.got += e.data.byteLength;
+    if (!renderList.t) renderList.t = setTimeout(() => { renderList.t = null; renderList(); }, 150);
+  }
+}
+
+$("list").addEventListener("click", e => {
+  const a = e.target.closest("a[data-i]");
+  if (a) setTimeout(() => { files[a.dataset.i].saved = true; renderList(); }, 300);
+});
+
+$("saveall").addEventListener("click", async () => {
+  for (const f of files) {
+    const a = document.createElement("a");
+    a.href = f.url; a.download = f.name;
+    document.body.appendChild(a); a.click(); a.remove();
+    f.saved = true;
+    await new Promise(r => setTimeout(r, 600));
+  }
+  renderList();
+});
+
+async function start(offerCode) {
+  const pc = new RTCPeerConnection({iceServers: []});
+  pc.ondatachannel = e => {
+    const dc = e.channel;
+    dc.binaryType = "arraybuffer";
+    dc.onmessage = ev => onMessage(dc, ev);
+    dc.onopen = () => { connected = true; $("show").hidden = true; status('<span class="spin"></span>Connected. Waiting for songs…'); };
+    dc.onclose = () => { if (files.some(f => !f.url)) status("The connection closed before all the songs arrived. Start again from the computer.", "err"); };
+  };
+  pc.onconnectionstatechange = () => {
+    if (pc.connectionState === "failed" && !files.length)
+      status("Couldn't connect. Check the phone and computer are on the same Wi-Fi, then start again from the computer.", "err");
+  };
+  await pc.setRemoteDescription(SDPMini.unpack(offerCode, "offer"));
+  await pc.setLocalDescription(await pc.createAnswer());
+  await SDPMini.gathered(pc);
+  const code = SDPMini.pack(pc.localDescription.sdp);
+  $("code").textContent = code;
+  drawQR(code);
+  $("show").hidden = false;
+  setTimeout(() => {
+    if (!connected) $("showhint").innerHTML = "Still waiting… Is the computer showing its camera picture? Both devices need to be on the same Wi-Fi.";
+  }, 45000);
+}
+
+const offer = decodeURIComponent(location.hash.slice(1));
+if (!offer) $("intro").hidden = false;
+else start(offer).catch(e => status(esc(e.message || e), "err"));
+</script>
+</body>
+</html>
